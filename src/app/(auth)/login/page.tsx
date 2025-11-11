@@ -1,13 +1,13 @@
 'use client';
 
 import {
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-} from 'firebase/auth';
-import { auth, db } from '@/lib/firebase';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+  initiateEmailSignIn,
+  initiateEmailSignUp,
+} from '@/firebase/non-blocking-login';
+import { useAuth, useUser } from '@/firebase';
+import { doc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { useFirestore } from '@/firebase';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/hooks/use-auth';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -33,6 +33,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Leaf, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 
 const loginSchema = z.object({
   email: z.string().email({ message: 'Invalid email address.' }),
@@ -43,7 +44,9 @@ const loginSchema = z.object({
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, loading } = useAuth();
+  const auth = useAuth();
+  const firestore = useFirestore();
+  const { user, isUserLoading } = useUser();
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
   const { toast } = useToast();
@@ -57,56 +60,55 @@ export default function LoginPage() {
   });
 
   useEffect(() => {
-    if (!loading && user) {
+    if (!isUserLoading && user) {
       router.replace('/dashboard');
     }
-  }, [user, loading, router]);
+  }, [user, isUserLoading, router]);
 
   const handleAuthAction = async (values: z.infer<typeof loginSchema>) => {
-    setIsSigningIn(true);
-    try {
-      let userCredential;
-      if (isSignUp) {
-        userCredential = await createUserWithEmailAndPassword(
-          auth,
-          values.email,
-          values.password
-        );
-      } else {
-        userCredential = await signInWithEmailAndPassword(
-          auth,
-          values.email,
-          values.password
-        );
-      }
-      const user = userCredential.user;
-
-      const userDocRef = doc(db, 'users', user.uid);
-      const userDoc = await getDoc(userDocRef);
-
-      if (!userDoc.exists()) {
-        await setDoc(userDocRef, {
-          uid: user.uid,
-          displayName: user.email, // Use email as displayName initially
-          email: user.email,
-          photoURL: null,
-          minutes: 0,
-        });
-      }
-      router.replace('/dashboard');
-    } catch (error: any) {
-      console.error(`Error ${isSignUp ? 'signing up' : 'signing in'}:`, error);
+    if (!auth) {
       toast({
         variant: 'destructive',
-        title: 'Authentication Failed',
-        description:
-          error.message || 'An unexpected error occurred. Please try again.',
+        title: 'Authentication service not available.',
+        description: 'Please try again later.',
       });
-      setIsSigningIn(false);
+      return;
+    }
+    setIsSigningIn(true);
+    if (isSignUp) {
+      initiateEmailSignUp(auth, values.email, values.password);
+    } else {
+      initiateEmailSignIn(auth, values.email, values.password);
     }
   };
+  
+  useEffect(() => {
+    if (user && firestore) {
+        const userDocRef = doc(firestore, 'users', user.uid);
+        getDoc(userDocRef).then(userDoc => {
+            if (!userDoc.exists()) {
+                setDocumentNonBlocking(userDocRef, {
+                    id: user.uid,
+                    email: user.email,
+                    username: user.email, // Initially set username to email
+                    minutes: 0,
+                    createdAt: serverTimestamp(),
+                }, { merge: true });
+            }
+             router.replace('/dashboard');
+        }).catch(error => {
+            console.error("Error checking or creating user document:", error);
+            toast({
+                variant: 'destructive',
+                title: 'Could not set up user profile.',
+                description: 'There was a problem initializing your user data.'
+            })
+        });
+    }
+  }, [user, firestore, router, toast]);
 
-  if (loading || user) {
+
+  if (isUserLoading || user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <Loader2 className="h-12 w-12 animate-spin text-primary" />
