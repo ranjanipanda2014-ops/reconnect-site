@@ -1,17 +1,23 @@
 'use client';
 
-import {
-  initiateEmailSignIn,
-  initiateEmailSignUp,
-} from '@/firebase/non-blocking-login';
 import { useAuth, useUser } from '@/firebase';
-import { doc, getDoc, serverTimestamp } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  serverTimestamp,
+  type Firestore,
+} from 'firebase/firestore';
 import { useFirestore } from '@/firebase';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  type Auth,
+} from 'firebase/auth';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -42,6 +48,38 @@ const loginSchema = z.object({
     .min(6, { message: 'Password must be at least 6 characters.' }),
 });
 
+async function handleUserDoc(
+  firestore: Firestore,
+  user: any,
+  router: any,
+  toast: any
+) {
+  const userDocRef = doc(firestore, 'users', user.uid);
+  try {
+    const userDoc = await getDoc(userDocRef);
+    if (!userDoc.exists()) {
+      setDocumentNonBlocking(
+        userDocRef,
+        {
+          id: user.uid,
+          email: user.email,
+          username: user.email, // Initially set username to email
+          createdAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+    router.replace('/dashboard');
+  } catch (error) {
+    console.error('Error checking or creating user document:', error);
+    toast({
+      variant: 'destructive',
+      title: 'Could not set up user profile.',
+      description: 'There was a problem initializing your user data.',
+    });
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const auth = useAuth();
@@ -60,10 +98,10 @@ export default function LoginPage() {
   });
 
   useEffect(() => {
-    if (!isUserLoading && user) {
-      router.replace('/dashboard');
+    if (!isUserLoading && user && firestore) {
+      handleUserDoc(firestore, user, router, toast);
     }
-  }, [user, isUserLoading, router]);
+  }, [user, isUserLoading, firestore, router, toast]);
 
   const handleAuthAction = async (values: z.infer<typeof loginSchema>) => {
     if (!auth) {
@@ -75,38 +113,48 @@ export default function LoginPage() {
       return;
     }
     setIsSigningIn(true);
-    if (isSignUp) {
-      initiateEmailSignUp(auth, values.email, values.password);
-    } else {
-      initiateEmailSignIn(auth, values.email, values.password);
+    try {
+      if (isSignUp) {
+        await createUserWithEmailAndPassword(
+          auth,
+          values.email,
+          values.password
+        );
+      } else {
+        await signInWithEmailAndPassword(auth, values.email, values.password);
+      }
+      // The useEffect will handle redirection and doc creation on user state change.
+    } catch (error: any) {
+      let title = 'Authentication Error';
+      let description = 'An unexpected error occurred. Please try again.';
+
+      switch (error.code) {
+        case 'auth/invalid-credential':
+          title = 'Login Failed';
+          description = 'The email or password you entered is incorrect.';
+          break;
+        case 'auth/email-already-in-use':
+          title = 'Sign Up Failed';
+          description =
+            'An account with this email address already exists. Please sign in instead.';
+          break;
+        case 'auth/weak-password':
+            title = 'Sign Up Failed';
+            description = 'The password is too weak. Please choose a stronger password.';
+            break;
+        default:
+          console.error('Firebase Auth Error:', error);
+          break;
+      }
+      toast({
+        variant: 'destructive',
+        title: title,
+        description: description,
+      });
+    } finally {
+      setIsSigningIn(false);
     }
   };
-  
-  useEffect(() => {
-    if (user && firestore) {
-        const userDocRef = doc(firestore, 'users', user.uid);
-        getDoc(userDocRef).then(userDoc => {
-            if (!userDoc.exists()) {
-                setDocumentNonBlocking(userDocRef, {
-                    id: user.uid,
-                    email: user.email,
-                    username: user.email, // Initially set username to email
-                    minutes: 0,
-                    createdAt: serverTimestamp(),
-                }, { merge: true });
-            }
-             router.replace('/dashboard');
-        }).catch(error => {
-            console.error("Error checking or creating user document:", error);
-            toast({
-                variant: 'destructive',
-                title: 'Could not set up user profile.',
-                description: 'There was a problem initializing your user data.'
-            })
-        });
-    }
-  }, [user, firestore, router, toast]);
-
 
   if (isUserLoading || user) {
     return (
