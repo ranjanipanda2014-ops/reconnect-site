@@ -1,0 +1,287 @@
+{
+  "entities": {
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user within the Re-Connect application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "User's email address.",
+          "format": "email"
+        },
+        "username": {
+          "type": "string",
+          "description": "User's username or display name."
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "username"
+      ]
+    },
+    "ActivityCompletion": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ActivityCompletion",
+      "type": "object",
+      "description": "Represents a user's completion of a specific activity.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the activity completion record."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User. (Relationship: User 1:N ActivityCompletion)"
+        },
+        "activityType": {
+          "type": "string",
+          "description": "Type of activity completed (e.g., Re-socialise, Introspection & Self-Discovery, Personal Learning)."
+        },
+        "minutesEarned": {
+          "type": "number",
+          "description": "Number of social media minutes earned for completing the activity."
+        },
+        "completionTimestamp": {
+          "type": "string",
+          "description": "Timestamp of when the activity was completed.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "activityType",
+        "minutesEarned",
+        "completionTimestamp"
+      ]
+    },
+    "FriendConnection": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "FriendConnection",
+      "type": "object",
+      "description": "Represents a friend connection between two users.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the friend connection."
+        },
+        "user1Id": {
+          "type": "string",
+          "description": "Reference to User. The user initiating the friend request. (Relationship: User 1:N FriendConnection)"
+        },
+        "user2Id": {
+          "type": "string",
+          "description": "Reference to User. The user being requested as a friend. (Relationship: User 1:N FriendConnection)"
+        },
+        "status": {
+          "type": "string",
+          "description": "Status of the friend connection (e.g., pending, accepted, declined)."
+        },
+        "requestTimestamp": {
+          "type": "string",
+          "description": "Timestamp of when the friend request was sent.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "user1Id",
+        "user2Id",
+        "status",
+        "requestTimestamp"
+      ]
+    },
+    "Message": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Message",
+      "type": "object",
+      "description": "Represents a direct message between two users.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the message."
+        },
+        "senderId": {
+          "type": "string",
+          "description": "Reference to User. The user who sent the message. (Relationship: User 1:N Message)"
+        },
+        "receiverId": {
+          "type": "string",
+          "description": "Reference to User. The user who received the message. (Relationship: User 1:N Message)"
+        },
+        "content": {
+          "type": "string",
+          "description": "The content of the message."
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "Timestamp of when the message was sent.",
+          "format": "date-time"
+        },
+        "isRead": {
+          "type": "boolean",
+          "description": "Indicates whether the message has been read by the receiver."
+        }
+      },
+      "required": [
+        "id",
+        "senderId",
+        "receiverId",
+        "content",
+        "timestamp",
+        "isRead"
+      ]
+    },
+    "MoodEntry": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "MoodEntry",
+      "type": "object",
+      "description": "Represents a user's daily mood entry.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the mood entry."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User. (Relationship: User 1:N MoodEntry)"
+        },
+        "moodRating": {
+          "type": "number",
+          "description": "User's mood rating for the day (e.g., on a scale of 1 to 5)."
+        },
+        "additionalNotes": {
+          "type": "string",
+          "description": "Additional notes or details about the user's mood."
+        },
+        "gratitudeEntry": {
+          "type": "string",
+          "description": "User's gratitude entry for the day."
+        },
+        "entryTimestamp": {
+          "type": "string",
+          "description": "Timestamp of when the mood entry was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "moodRating",
+        "additionalNotes",
+        "gratitudeEntry",
+        "entryTimestamp"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores user profiles. Path-based ownership ensures only the user can read/write their own profile.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/activityCompletions/{activityCompletionId}",
+        "definition": {
+          "entityName": "ActivityCompletion",
+          "schema": {
+            "$ref": "#/backend/entities/ActivityCompletion"
+          },
+          "description": "Stores activity completion records for each user. Path-based ownership ensures only the user can manage their activity completions.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user."
+            },
+            {
+              "name": "activityCompletionId",
+              "description": "The unique identifier for the activity completion record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/friendConnections/{friendConnectionId}",
+        "definition": {
+          "entityName": "FriendConnection",
+          "schema": {
+            "$ref": "#/backend/entities/FriendConnection"
+          },
+          "description": "Stores friend connections initiated by the user. Path-based ownership for the initiating user.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user who initiated the friend request."
+            },
+            {
+              "name": "friendConnectionId",
+              "description": "The unique identifier for the friend connection record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/messages/{messageId}",
+        "definition": {
+          "entityName": "Message",
+          "schema": {
+            "$ref": "#/backend/entities/Message"
+          },
+          "description": "Stores direct messages between users. Includes 'senderId' and 'receiverId' for authorization and querying.",
+          "params": [
+            {
+              "name": "messageId",
+              "description": "The unique identifier for the message."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/moodEntries/{moodEntryId}",
+        "definition": {
+          "entityName": "MoodEntry",
+          "schema": {
+            "$ref": "#/backend/entities/MoodEntry"
+          },
+          "description": "Stores mood entries for each user. Path-based ownership ensures only the user can manage their mood entries.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user."
+            },
+            {
+              "name": "moodEntryId",
+              "description": "The unique identifier for the mood entry."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore structure is designed to ensure Authorization Independence, support QAPs, and maintain data clarity. User-owned data is stored under `/users/{userId}`, enabling simple path-based rules. Activity completions, mood entries, and friend connections are stored as subcollections of the user, reflecting the 1:N relationship. Messages are stored in a top-level `messages` collection to facilitate efficient querying between users; the message documents themselves denormalize sender and receiver IDs.  The structure avoids hierarchical authorization dependencies by relying on path-based ownership for user data and denormalization. QAPs are supported through structural segregation: each collection has a clear and consistent security posture. For example, listing messages requires a rule to ensure the current user is either the sender or receiver, which is simple to implement due to the denormalized `senderId` and `receiverId` fields."
+  }
+}

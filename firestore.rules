@@ -1,0 +1,160 @@
+/**
+ * @file Firebase Security Rules for Re-Connect Application
+ *
+ * @description This ruleset enforces a strict user-ownership model for most data, with specific handling for direct messages.
+ * All user-specific data (profiles, activity completions, mood entries, and friend connections) is nested under `/users/{userId}`.
+ * Direct messages are stored in a top-level `/messages` collection and are secured by checking sender and receiver IDs.
+ *
+ * @dataStructure
+ * - /users/{userId}: Stores user profile information. Only the user can read/write their own profile.
+ * - /users/{userId}/activityCompletions/{activityCompletionId}: Stores activity completions for a user. Only the user can manage their own activity completions.
+ * - /users/{userId}/friendConnections/{friendConnectionId}: Stores friend connections initiated by a user. Only the initiating user can manage these connections.
+ * - /messages/{messageId}: Stores direct messages between users. Secured by checking both sender and receiver IDs.
+ * - /users/{userId}/moodEntries/{moodEntryId}: Stores mood entries for a user. Only the user can manage their own mood entries.
+ *
+ * @keySecurityDecisions
+ * - User data is strictly private; listing all users is disallowed.
+ * - The `messages` collection requires the authenticated user to be either the sender or the receiver to read the message.
+ * - All write operations (create, update, delete) are protected by authorization checks.
+ * - Read-only collections are not used in this data model.
+ *
+ * @denormalizationForAuthorization
+ * - The `messages` collection denormalizes `senderId` and `receiverId` directly onto each message document to allow security rules to efficiently check if the requesting user is a participant in the conversation.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * @description Manages user profile data.
+     * @path /users/{userId}
+     * @allow (create) - Authenticated user can create their own profile if the userId matches their auth.uid.
+     * @allow (get, update, delete) - Authenticated user can get, update, and delete their own profile.
+     * @deny (create) - User cannot create a profile with an ID that doesn't match their own auth.uid.
+     * @deny (get, update, delete) - User cannot get, update, or delete another user's profile.
+     * @principle Enforces document ownership for writes.
+     */
+    match /users/{userId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && request.resource.data.id == request.auth.uid;
+      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Manages activity completion records for a user.
+     * @path /users/{userId}/activityCompletions/{activityCompletionId}
+     * @allow (create, get, list, update, delete) - Authenticated user can manage their own activity completions.
+     * @deny (create, get, list, update, delete) - User cannot manage another user's activity completions.
+     * @principle Restricts access to a user's own data tree.
+     */
+    match /users/{userId}/activityCompletions/{activityCompletionId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+      }
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && request.resource.data.userId == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Manages friend connections initiated by a user.
+     * @path /users/{userId}/friendConnections/{friendConnectionId}
+     * @allow (create, get, list, update, delete) - Authenticated user can manage friend connections they initiated.
+     * @deny (create, get, list, update, delete) - User cannot manage friend connections initiated by another user.
+     * @principle Restricts access to a user's own data tree.
+     */
+    match /users/{userId}/friendConnections/{friendConnectionId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && request.resource.data.user1Id == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.user1Id == resource.data.user1Id;
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Manages direct messages between users.
+     * @path /messages/{messageId}
+     * @allow (get, list) - Authenticated user can get and list messages where they are either the sender or receiver.
+     * @allow (create) - Authenticated user can create a message where they are the sender.
+     * @allow (update, delete) - Denied for all users. Messages cannot be updated or deleted once created.
+     * @deny (get, list) - User cannot get or list messages where they are neither the sender nor the receiver.
+     * @principle Enforces shared access with sender/receiver model.
+     */
+    match /messages/{messageId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isParticipant(message) {
+        return isSignedIn() && (request.auth.uid == message.senderId || request.auth.uid == message.receiverId);
+      }
+
+      allow get: if isSignedIn() && isParticipant(resource.data);
+      allow list: if isSignedIn() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid);
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.senderId;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    /**
+     * @description Manages mood entries for a user.
+     * @path /users/{userId}/moodEntries/{moodEntryId}
+     * @allow (create, get, list, update, delete) - Authenticated user can manage their own mood entries.
+     * @deny (create, get, list, update, delete) - User cannot manage another user's mood entries.
+     * @principle Restricts access to a user's own data tree.
+     */
+    match /users/{userId}/moodEntries/{moodEntryId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && request.resource.data.userId == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+      allow delete: if isExistingOwner(userId);
+    }
+  }
+}
